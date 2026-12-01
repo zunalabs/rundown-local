@@ -87,7 +87,13 @@ function Call({ ctl, onLeft }: { ctl: GuestController; onLeft: () => void }) {
   }, [ctl])
 
   const leave = async () => {
-    if ((ctl.recording || ctl.pending) && !confirm(ctl.pending ? `${ctl.pending} chunks have not reached the host yet. Leave anyway? They stay on this device and send next time you open the link.` : 'The host is still recording. Leave?')) return
+    const lost = ctl.store.volatile
+    const question = lost
+      ? `${lost} chunks could not be saved on this device and will be lost if you leave before they reach the host. Leave anyway?`
+      : ctl.pending
+        ? `${ctl.pending} chunks have not reached the host yet. Leave anyway? They stay on this device and send next time you open the link.`
+        : 'The host is still recording. Leave?'
+    if ((ctl.recording || ctl.pending) && !confirm(question)) return
     await ctl.leave()
     onLeft()
   }

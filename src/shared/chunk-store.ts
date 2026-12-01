@@ -24,6 +24,11 @@ export class ChunkStore {
     return (await this.dir) !== null
   }
 
+  // Chunks held only in memory: closing the tab loses them.
+  get volatile() {
+    return this.memory.size
+  }
+
   async put(key: string, bytes: ArrayBuffer) {
     const dir = await this.dir
     if (!dir) return void this.memory.set(key, bytes)
@@ -59,8 +64,8 @@ export class ChunkStore {
   async keys(): Promise<string[]> {
     const dir = await this.dir
     if (!dir) return [...this.memory.keys()]
-    const out: string[] = [...this.memory.keys()]
-    for await (const key of (dir as unknown as { keys(): AsyncIterable<string> }).keys()) if (!key.startsWith('.')) out.push(key)
-    return out.sort()
+    const out = new Set(this.memory.keys())
+    for await (const key of (dir as unknown as { keys(): AsyncIterable<string> }).keys()) if (!key.startsWith('.')) out.add(key)
+    return [...out].sort()
   }
 }
