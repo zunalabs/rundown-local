@@ -41,6 +41,7 @@ const GUEST_CSP = [
 const STATIC_ICE = process.env.ICE_SERVERS ? JSON.parse(process.env.ICE_SERVERS) : [{ urls: 'stun:stun.l.google.com:19302' }]
 const TURN_URLS = (process.env.TURN_URLS || '').split(',').map((s) => s.trim()).filter(Boolean)
 const TURN_SECRET = process.env.TURN_SECRET || ''
+const ROOM_TTL = Number(process.env.ROOM_TTL || 7 * 24 * 3600)
 const TURN_TTL = Number(process.env.TURN_TTL || 6 * 3600)
 
 export function iceServers(now = Date.now()) {
@@ -115,10 +116,11 @@ wss.on('connection', (ws) => {
         return ws.close()
       }
       const role = msg.role === 'host' ? 'host' : 'guest'
-      if (!rooms.has(msg.room)) rooms.set(msg.room, { hostKey: null, peers: new Map() })
+      if (!rooms.has(msg.room)) rooms.set(msg.room, { hostKey: null, peers: new Map(), emptySince: 0 })
       const state = rooms.get(msg.room)
       if (role === 'host') {
-        // The first host to open a room owns it until the room empties.
+        // The first host to open a room owns it. Ownership outlives an empty
+        // room so an old invite can't be used to claim the host seat later.
         if (state.hostKey && state.hostKey !== msg.key) {
           send(ws, { type: 'error', reason: 'host-key' })
           return ws.close()
@@ -133,10 +135,10 @@ wss.on('connection', (ws) => {
       const previous = state.peers.get(id)
       if (!previous && state.peers.size >= MAX_PEERS) {
         send(ws, { type: 'error', reason: 'room-full' })
-        if (!state.peers.size) rooms.delete(msg.room)
         return ws.close()
       }
       room = msg.room
+      state.emptySince = 0
       const name = cleanName(msg.name, role === 'host' ? 'Host' : 'Guest')
       if (previous) {
         send(previous.ws, { type: 'error', reason: 'replaced' })
@@ -160,7 +162,7 @@ wss.on('connection', (ws) => {
     if (!state || state.peers.get(id)?.ws !== ws) return
     state.peers.delete(id)
     for (const peer of state.peers.values()) send(peer.ws, { type: 'peer-left', id })
-    if (!state.peers.size) rooms.delete(room)
+    if (!state.peers.size) state.emptySince = Date.now()
   })
 })
 
@@ -170,6 +172,10 @@ const keepalive = setInterval(() => {
     if (!ws.alive) { ws.terminate(); continue }
     ws.alive = false
     ws.ping()
+  }
+  const cutoff = Date.now() - ROOM_TTL * 1000
+  for (const [name, state] of rooms) {
+    if (!state.peers.size && (!state.hostKey || state.emptySince < cutoff)) rooms.delete(name)
   }
 }, 10_000)
 wss.on('close', () => clearInterval(keepalive))
