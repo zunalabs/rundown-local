@@ -58,7 +58,10 @@ function planEpisode(manifest, dir, options = {}) {
   if (!tracks.length) throw new Error('No recorded tracks in this session yet.')
 
   const t0 = Math.min(...tracks.map((t) => t.startedAtHost))
-  const end = Math.max(...tracks.map((t) => t.endedAtHost || manifest.stoppedAt || t.startedAtHost))
+  const stop = Number.isFinite(manifest.stoppedAt) ? manifest.stoppedAt : Infinity
+  // A guest that was offline at Stop keeps recording until it hears about it;
+  // the episode ends when the host pressed Stop.
+  const end = Math.min(stop, Math.max(...tracks.map((t) => t.endedAtHost || manifest.stoppedAt || t.startedAtHost)))
   const duration = Math.max(1, (end - t0) / 1000)
   const dur = duration.toFixed(3)
 
