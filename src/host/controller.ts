@@ -55,6 +55,8 @@ export class HostController {
   private writes: Promise<unknown> = Promise.resolve()
   private manifestTimer: ReturnType<typeof setTimeout> | undefined
   private offProgress: () => void
+  // Sessions this host started. Guests can only deliver takes into these.
+  private sessions = new Set<string>()
 
   constructor(
     private api: Api,
@@ -205,8 +207,12 @@ export class HostController {
     this.onChange()
   }
 
+  private owns(participant: string, session: string, track: string) {
+    return this.sessions.has(session) && SAFE_ID.test(track) && track.startsWith(`${participant}-`)
+  }
+
   private upsertTrack(participant: string, meta: TrackMeta) {
-    if (!meta || !SAFE_ID.test(meta.session) || !SAFE_ID.test(meta.track)) return null
+    if (!meta || !this.owns(participant, meta.session, meta.track)) return null
     let t = this.tracks.get(meta.track)
     if (t && t.participant !== participant) return null
     if (!t) {
@@ -230,6 +236,8 @@ export class HostController {
   // has verified the hash and the bytes are on disk.
   private onChunk(g: Guest, header: ChunkHeader, bytes: ArrayBuffer) {
     const ref: ChunkRef = { session: header.session, track: header.track, seq: header.seq }
+    // Chunks of a take from an earlier host run stay on the guest.
+    if (!this.owns(g.id, header.session, header.track)) return
     let t = this.tracks.get(header.track)
     if (t && t.participant !== g.id) return void sendJson(g.control, { type: 'nack', ...ref })
     if (!t) t = this.upsertTrack(g.id, { session: header.session, track: header.track, name: g.name, mimeType: '', startedAtHost: NaN, offsetMs: 0, rttMs: 0, hasVideo: true, hasAudio: true })!
@@ -268,6 +276,7 @@ export class HostController {
   async startRecording() {
     if (this.recording) return
     const session = sessionId()
+    this.sessions.add(session)
     this.session = session
     this.stoppedAt = null
     this.episode = null
