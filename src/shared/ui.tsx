@@ -98,11 +98,25 @@ export function useDevicePicker() {
     let current: MediaStream | null = null
     ;(async () => {
       try {
-        current = await getMedia(cameraId || undefined, micId || undefined).catch(async (err) => {
-          if (cameraId || micId) return getMedia()
-          if (err?.name === 'NotFoundError' || err?.name === 'OverconstrainedError') return getMedia(undefined, undefined, false)
-          throw err
-        })
+        // Selected devices first, then any camera, then audio only (no camera).
+        const attempts = [
+          () => getMedia(cameraId || undefined, micId || undefined),
+          () => getMedia(undefined, micId || undefined),
+          () => getMedia(undefined, micId || undefined, false),
+          () => getMedia(),
+          () => getMedia(undefined, undefined, false)
+        ]
+        let lastErr: unknown
+        for (const attempt of attempts) {
+          try {
+            current = await attempt()
+            break
+          } catch (err) {
+            lastErr = err
+            if ((err as Error)?.name === 'NotAllowedError') break
+          }
+        }
+        if (!current) throw lastErr
         if (cancelled) return stopStream(current)
         setStream(current)
         setError('')
