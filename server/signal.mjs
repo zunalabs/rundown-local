@@ -107,6 +107,7 @@ wss.on('connection', (ws) => {
   ws.on('message', (raw) => {
     let msg
     try { msg = JSON.parse(raw) } catch { return }
+    if (!msg || typeof msg !== 'object') return
 
     if (msg.type === 'join' && !room) {
       if (typeof msg.room !== 'string' || !ROOM.test(msg.room) || typeof msg.key !== 'string' || !KEY.test(msg.key)) {
