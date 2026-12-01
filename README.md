@@ -12,7 +12,7 @@ There is no cloud storage. The only server is a small signaling server you run y
 | --- | --- |
 | Host app (Electron) | Opens a room, shows the call, records the host locally, receives guest takes, builds the episode with FFmpeg. |
 | Guest page (browser) | `https://<signal>/join/<room>`. Green room with camera and mic pickers, a preview and a level meter, then the call. |
-| Signaling server | `server/signal.mjs`. A WebSocket room server that relays WebRTC offers and ICE candidates, serves the guest page, and hands out STUN/TURN settings at `/ice.json`. It never sees media. |
+| Signaling server | `server/signal.mjs`. A WebSocket room server that relays WebRTC offers and ICE candidates, serves the guest page, and hands out STUN/TURN settings to clients that join a room. It never sees media. |
 
 1. The live call is WebRTC. Each person also runs a `MediaRecorder` on their own camera and mic, in 2-second chunks.
 2. Guest chunks are saved to the browser's origin private file system (OPFS) and sent to the host over a WebRTC data channel. The host checks each chunk's SHA-256, writes it to disk, and acknowledges it. Only then does the guest delete its copy.
@@ -68,10 +68,11 @@ The signaling server is one Node process with a single dependency (`ws`). It ser
 | `PORT` | `8787` | HTTP and WebSocket port. |
 | `HOST` | `0.0.0.0` | Bind address. |
 | `MAX_PEERS` | `8` | Maximum people per room, host included. |
-| `ICE_SERVERS` | Google STUN | JSON `RTCIceServer[]` served as-is from `/ice.json`. |
+| `ICE_SERVERS` | Google STUN | JSON `RTCIceServer[]` given to every client (also served at `/ice.json`). |
 | `TURN_URLS` | unset | Comma-separated TURN URLs, for example `turn:turn.example.com:3478?transport=udp,turn:turn.example.com:3478?transport=tcp`. |
-| `TURN_SECRET` | unset | coturn `static-auth-secret`. With `TURN_URLS`, each `/ice.json` request gets short-lived TURN credentials. |
+| `TURN_SECRET` | unset | coturn `static-auth-secret`. With `TURN_URLS`, each client that joins a room gets short-lived TURN credentials. |
 | `TURN_TTL` | `21600` | Lifetime of those credentials, in seconds. |
+| `ROOM_TTL` | `604800` | How long an empty room stays reserved for its host, in seconds. |
 
 ### Docker
 
@@ -110,7 +111,7 @@ docker compose up -d
 - `deploy/turnserver.conf` blocks relaying to private address ranges, so the relay cannot be used to reach your internal network.
 - For guests on networks that only allow HTTPS, add a `turns:` URL on port 443 with a TLS certificate (`cert=` and `pkey=` in the coturn config).
 
-To check it, open `https://studio.example.com/ice.json`: it should list your TURN URLs with a username and credential. In Chrome, `chrome://webrtc-internals` on the guest shows whether the selected candidate pair is `relay`.
+To check it, join a room and open `chrome://webrtc-internals` on the guest: the ICE servers should include your TURN URLs, and the selected candidate pair is `relay` when the call goes through TURN.
 
 ## Re-create an episode
 

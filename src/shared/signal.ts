@@ -4,7 +4,7 @@ export type RoomPeer = { id: string; name: string; role: Role }
 export type SignalData = { pc: string } & ({ description: RTCSessionDescriptionInit } | { candidate: RTCIceCandidateInit })
 
 export type SignalEvent =
-  | { type: 'welcome'; id: string; peers: RoomPeer[] }
+  | { type: 'welcome'; id: string; peers: RoomPeer[]; iceServers?: RTCIceServer[] }
   | ({ type: 'peer-joined' } & RoomPeer)
   | { type: 'peer-left'; id: string }
   | { type: 'signal'; from: string; data: SignalData }

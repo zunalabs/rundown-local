@@ -7,7 +7,7 @@ import { Badge, Brand, DeviceFields, Icons, Tile, useDevicePicker, useNow } from
 import { GuestController } from './controller'
 
 const room = /\/join\/([a-z0-9-]{8,64})\/?$/.exec(location.pathname)?.[1] ?? new URLSearchParams(location.search).get('room') ?? ''
-const signalUrl = new URLSearchParams(location.search).get('signal') || location.origin
+const signalUrl = location.origin
 const debug = new URLSearchParams(location.search).has('debug')
 
 function App() {

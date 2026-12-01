@@ -30,14 +30,14 @@ const GUEST_CSP = [
   "font-src 'self'",
   "img-src 'self' data: blob:",
   "media-src 'self' blob: mediastream:",
-  "connect-src 'self' ws: wss:",
+  "connect-src 'self'",
   "frame-ancestors 'none'",
   "base-uri 'none'"
 ].join('; ')
 
 // ICE_SERVERS: a JSON RTCIceServer[] served as-is.
-// TURN_URLS + TURN_SECRET: coturn's `use-auth-secret` mode; each /ice.json
-// request gets credentials that expire after TURN_TTL seconds.
+// TURN_URLS + TURN_SECRET: coturn's `use-auth-secret` mode; each client that
+// joins a room gets credentials that expire after TURN_TTL seconds.
 const STATIC_ICE = process.env.ICE_SERVERS ? JSON.parse(process.env.ICE_SERVERS) : [{ urls: 'stun:stun.l.google.com:19302' }]
 const TURN_URLS = (process.env.TURN_URLS || '').split(',').map((s) => s.trim()).filter(Boolean)
 const TURN_SECRET = process.env.TURN_SECRET || ''
@@ -66,7 +66,8 @@ const http = createServer(async (req, res) => {
   const url = new URL(req.url || '/', 'http://localhost')
   if (url.pathname === '/ice.json') {
     res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store', 'access-control-allow-origin': '*' })
-    return res.end(JSON.stringify(iceServers()))
+    // TURN credentials only go to clients that joined a room (see `welcome`).
+    return res.end(JSON.stringify(STATIC_ICE))
   }
   if (url.pathname === '/healthz') return res.writeHead(200, { 'content-type': 'text/plain' }).end('ok')
 
@@ -146,7 +147,7 @@ wss.on('connection', (ws) => {
       }
       state.peers.set(id, { ws, name, role })
       const others = [...state.peers].filter(([pid]) => pid !== id).map(([pid, p]) => ({ id: pid, name: p.name, role: p.role }))
-      send(ws, { type: 'welcome', id, peers: others })
+      send(ws, { type: 'welcome', id, peers: others, iceServers: iceServers() })
       for (const [pid, peer] of state.peers) if (pid !== id) send(peer.ws, { type: 'peer-joined', id, name, role })
       return
     }

@@ -96,6 +96,7 @@ export class HostController {
 
   private onSignal(e: SignalEvent) {
     if (e.type === 'welcome') {
+      if (e.iceServers?.length) this.iceServers = e.iceServers
       for (const p of e.peers) if (p.role === 'guest') this.connect(p.id, p.name)
     } else if (e.type === 'peer-joined' && e.role === 'guest') {
       this.connect(e.id, e.name)

@@ -118,6 +118,7 @@ export class GuestController {
   private onSignal(e: SignalEvent) {
     if (e.type === 'welcome') {
       this.id = e.id
+      if (e.iceServers?.length) this.iceServers = e.iceServers
       const host = e.peers.find((p) => p.role === 'host')
       this.hostOnline = !!host
       if (host) this.hostName = host.name
