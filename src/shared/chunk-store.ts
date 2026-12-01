@@ -1,18 +1,27 @@
 // Guest-side store: chunks stay here until the host acknowledges them, because
-// there is no cloud copy. Uses OPFS when available so a tab crash keeps them.
+// there is no cloud copy. Uses the origin private file system (OPFS) when the
+// browser supports writing to it, so a closed or crashed tab keeps them.
 export class ChunkStore {
   private memory = new Map<string, ArrayBuffer>()
   private dir: Promise<FileSystemDirectoryHandle | null>
 
-  constructor(session: string) {
+  constructor(readonly name: string) {
     this.dir = (async () => {
       try {
         const root = await navigator.storage.getDirectory()
-        return await root.getDirectoryHandle(`rundown-local-${session}`, { create: true })
+        const dir = await root.getDirectoryHandle(`rundown-local-${name}`, { create: true })
+        const probe = await dir.getFileHandle('.probe', { create: true })
+        if (typeof probe.createWritable !== 'function') return null
+        void navigator.storage.persist?.().catch(() => false)
+        return dir
       } catch {
         return null
       }
     })()
+  }
+
+  async persistent() {
+    return (await this.dir) !== null
   }
 
   async put(key: string, bytes: ArrayBuffer) {
@@ -38,5 +47,13 @@ export class ChunkStore {
     const dir = await this.dir
     if (!dir) return void this.memory.delete(key)
     await dir.removeEntry(key).catch(() => {})
+  }
+
+  async keys(): Promise<string[]> {
+    const dir = await this.dir
+    if (!dir) return [...this.memory.keys()]
+    const out: string[] = []
+    for await (const key of (dir as unknown as { keys(): AsyncIterable<string> }).keys()) if (!key.startsWith('.')) out.push(key)
+    return out.sort()
   }
 }

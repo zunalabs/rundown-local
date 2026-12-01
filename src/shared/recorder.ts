@@ -1,10 +1,13 @@
-const TYPES = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4']
+import { now } from './clock'
 
-export function pickMimeType() {
-  return TYPES.find((t) => MediaRecorder.isTypeSupported(t)) ?? ''
+const TYPES = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4']
+const AUDIO_TYPES = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4']
+
+export function pickMimeType(hasVideo: boolean) {
+  return (hasVideo ? TYPES : AUDIO_TYPES).find((t) => MediaRecorder.isTypeSupported(t)) ?? ''
 }
 
-export type Chunk = { seq: number; bytes: ArrayBuffer }
+export type Chunk = { seq: number; bytes: ArrayBuffer; at: number }
 
 // Records the full-quality local stream in small timesliced chunks so a crash or
 // disconnect only loses the current few seconds.
@@ -13,31 +16,46 @@ export class LocalRecorder {
   private seq = 0
   private pending: Promise<void> = Promise.resolve()
   readonly mimeType: string
+  readonly hasVideo: boolean
+  readonly hasAudio: boolean
+  readonly started: Promise<number>
 
   constructor(stream: MediaStream, onChunk: (chunk: Chunk) => Promise<void> | void) {
-    this.mimeType = pickMimeType()
+    this.hasVideo = stream.getVideoTracks().length > 0
+    this.hasAudio = stream.getAudioTracks().length > 0
+    this.mimeType = pickMimeType(this.hasVideo)
     this.recorder = new MediaRecorder(stream, {
       mimeType: this.mimeType || undefined,
       videoBitsPerSecond: 8_000_000,
       audioBitsPerSecond: 192_000
     })
+    this.started = new Promise((resolve) => this.recorder.addEventListener('start', () => resolve(now()), { once: true }))
     this.recorder.ondataavailable = (e) => {
       if (!e.data.size) return
       const seq = this.seq++
-      this.pending = this.pending.then(async () => onChunk({ seq, bytes: await e.data.arrayBuffer() }))
+      const at = now()
+      this.pending = this.pending.then(async () => onChunk({ seq, bytes: await e.data.arrayBuffer(), at })).catch((err) => {
+        console.error('chunk write failed', err)
+      })
     }
+  }
+
+  get state() {
+    return this.recorder.state
   }
 
   start(timesliceMs = 2000) {
     this.recorder.start(timesliceMs)
   }
 
+  // Resolves with the number of chunks once the last one has been handled.
   async stop(): Promise<number> {
-    if (this.recorder.state === 'inactive') return this.seq
-    await new Promise<void>((resolve) => {
-      this.recorder.addEventListener('stop', () => resolve(), { once: true })
-      this.recorder.stop()
-    })
+    if (this.recorder.state !== 'inactive') {
+      await new Promise<void>((resolve) => {
+        this.recorder.addEventListener('stop', () => resolve(), { once: true })
+        this.recorder.stop()
+      })
+    }
     await this.pending
     return this.seq
   }
