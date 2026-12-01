@@ -39,6 +39,9 @@ export class GuestController {
   private peer: Peer | null = null
   private control: RTCDataChannel | null = null
   private recorder: LocalRecorder | null = null
+  // The take the host currently wants recorded; a Stop that lands while the
+  // previous take is still finishing clears it.
+  private take: string | null = null
   private pongs = new Map<number, (s: ClockSample) => void>()
   private dropTimer: ReturnType<typeof setTimeout> | undefined
   private key: string
@@ -198,13 +201,13 @@ export class GuestController {
         return
       case 'state':
         if (msg.recording) void this.followTake(msg.recording.session, msg.recording.since)
-        else if (this.recorder) void this.stopTrack()
+        else void this.endTake()
         break
       case 'record-start':
         void this.followTake(msg.session, msg.hostAt)
         break
       case 'record-stop':
-        void this.stopTrack()
+        void this.endTake()
         break
       case 'ack': {
         if (this.sender.ack(msg)) {
@@ -249,9 +252,15 @@ export class GuestController {
 
   // A take the host started while this guest was offline replaces the old one.
   private async followTake(session: string, hostSince: number) {
+    this.take = session
     if (this.recording?.session === session) return
     if (this.recorder) await this.stopTrack()
-    await this.startTrack(session, hostSince)
+    if (this.take === session) await this.startTrack(session, hostSince)
+  }
+
+  private endTake() {
+    this.take = null
+    return this.stopTrack()
   }
 
   private async startTrack(session: string, hostSince: number) {
@@ -318,7 +327,7 @@ export class GuestController {
   }
 
   async leave() {
-    await this.stopTrack()
+    await this.endTake()
     clearTimeout(this.dropTimer)
     this.signal.close()
     this.closePeer()
