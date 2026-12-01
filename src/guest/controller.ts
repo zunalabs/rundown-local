@@ -281,7 +281,7 @@ export class GuestController {
     meta.offsetMs = this.offsetMs
     meta.rttMs = this.rttMs
     meta.startedAtHost = startedLocal + this.offsetMs
-    this.recording.since = startedLocal
+    if (this.recording?.session === session) this.recording.since = startedLocal
     this.saveTracks()
     this.send({ type: 'track', meta: stripLocal(meta) })
     this.onChange()
