@@ -34,8 +34,17 @@ export class LocalRecorder {
       if (!e.data.size) return
       const seq = this.seq++
       const at = now()
-      this.pending = this.pending.then(async () => onChunk({ seq, bytes: await e.data.arrayBuffer(), at })).catch((err) => {
-        console.error('chunk write failed', err)
+      this.pending = this.pending.then(async () => {
+        const chunk = { seq, bytes: await e.data.arrayBuffer(), at }
+        // A gap would truncate the take at this chunk, so retry before giving up.
+        for (let attempt = 1; ; attempt++) {
+          try {
+            return await onChunk(chunk)
+          } catch (err) {
+            if (attempt >= 3) return console.error(`chunk ${seq} write failed`, err)
+            await new Promise((r) => setTimeout(r, 250 * attempt))
+          }
+        }
       })
     }
   }

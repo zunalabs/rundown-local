@@ -27,15 +27,22 @@ export class ChunkStore {
   async put(key: string, bytes: ArrayBuffer) {
     const dir = await this.dir
     if (!dir) return void this.memory.set(key, bytes)
-    const handle = await dir.getFileHandle(key, { create: true })
-    const writable = await handle.createWritable()
-    await writable.write(bytes)
-    await writable.close()
+    try {
+      const handle = await dir.getFileHandle(key, { create: true })
+      const writable = await handle.createWritable()
+      await writable.write(bytes)
+      await writable.close()
+      this.memory.delete(key)
+    } catch (err) {
+      // Disk full or revoked: keep the chunk in memory so it still reaches the host.
+      console.warn('chunk store write failed, keeping in memory', err)
+      this.memory.set(key, bytes)
+    }
   }
 
   async get(key: string): Promise<ArrayBuffer | null> {
     const dir = await this.dir
-    if (!dir) return this.memory.get(key) ?? null
+    if (!dir || this.memory.has(key)) return this.memory.get(key) ?? null
     try {
       return await (await (await dir.getFileHandle(key)).getFile()).arrayBuffer()
     } catch {
@@ -45,14 +52,14 @@ export class ChunkStore {
 
   async delete(key: string) {
     const dir = await this.dir
-    if (!dir) return void this.memory.delete(key)
-    await dir.removeEntry(key).catch(() => {})
+    this.memory.delete(key)
+    if (dir) await dir.removeEntry(key).catch(() => {})
   }
 
   async keys(): Promise<string[]> {
     const dir = await this.dir
     if (!dir) return [...this.memory.keys()]
-    const out: string[] = []
+    const out: string[] = [...this.memory.keys()]
     for await (const key of (dir as unknown as { keys(): AsyncIterable<string> }).keys()) if (!key.startsWith('.')) out.push(key)
     return out.sort()
   }
