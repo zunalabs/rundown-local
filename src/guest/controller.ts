@@ -322,6 +322,7 @@ export class GuestController {
     clearTimeout(this.dropTimer)
     this.signal.close()
     this.closePeer()
+    for (const t of this.stream.getTracks()) t.stop()
   }
 }
 
