@@ -1,4 +1,4 @@
-import { StrictMode, useEffect, useMemo, useReducer, useRef, useState } from 'react'
+import { useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import '../shared/styles.css'
 import { formatBytes, formatTime, setTrackEnabled } from '../shared/media'
@@ -241,4 +241,4 @@ function TakeCard({ title, sub, tracks, local = false }: { title: string; sub: s
   )
 }
 
-createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>)
+createRoot(document.getElementById('root')!).render(<App />)

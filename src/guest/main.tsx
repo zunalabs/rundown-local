@@ -1,4 +1,4 @@
-import { StrictMode, useEffect, useReducer, useState } from 'react'
+import { useEffect, useReducer, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import '../shared/styles.css'
 import { formatBytes, formatTime, setTrackEnabled } from '../shared/media'
@@ -151,4 +151,4 @@ function Call({ ctl, onLeft }: { ctl: GuestController; onLeft: () => void }) {
   )
 }
 
-createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>)
+createRoot(document.getElementById('root')!).render(<App />)
