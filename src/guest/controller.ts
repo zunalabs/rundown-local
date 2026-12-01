@@ -197,11 +197,11 @@ export class GuestController {
         this.pongs.delete(msg.t0)
         return
       case 'state':
-        if (msg.recording && !this.recorder) void this.startTrack(msg.recording.session, msg.recording.since)
-        if (!msg.recording && this.recorder) void this.stopTrack()
+        if (msg.recording) void this.followTake(msg.recording.session, msg.recording.since)
+        else if (this.recorder) void this.stopTrack()
         break
       case 'record-start':
-        void this.startTrack(msg.session, msg.hostAt)
+        void this.followTake(msg.session, msg.hostAt)
         break
       case 'record-stop':
         void this.stopTrack()
@@ -245,6 +245,13 @@ export class GuestController {
     }
     this.onChange()
     return est
+  }
+
+  // A take the host started while this guest was offline replaces the old one.
+  private async followTake(session: string, hostSince: number) {
+    if (this.recording?.session === session) return
+    if (this.recorder) await this.stopTrack()
+    await this.startTrack(session, hostSince)
   }
 
   private async startTrack(session: string, hostSince: number) {
