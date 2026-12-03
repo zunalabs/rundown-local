@@ -51,10 +51,13 @@ export class MediaSender {
       error: (err) => console.warn('video encoder', err)
     })
     encoder.configure(VIDEO)
-    const reader = new MediaStreamTrackProcessor<VideoFrame>({ track: track.clone() }).readable.getReader()
+    const clone = track.clone()
+    const reader = new MediaStreamTrackProcessor<VideoFrame>({ track: clone }).readable.getReader()
     let last = -Infinity
     try {
       while (!this.stopped) {
+        // A disabled clone yields black frames, so turning the camera off reaches the other side.
+        clone.enabled = track.enabled
         const { value: frame, done } = await reader.read()
         if (done || !frame) break
         if (frame.timestamp - last < FRAME_US * 0.9 || encoder.encodeQueueSize > 2 || encoder.state !== 'configured') {
@@ -77,11 +80,13 @@ export class MediaSender {
   }
 
   private async runAudio(track: MediaStreamTrack) {
-    const reader = new MediaStreamTrackProcessor<AudioData>({ track: track.clone() }).readable.getReader()
+    const clone = track.clone()
+    const reader = new MediaStreamTrackProcessor<AudioData>({ track: clone }).readable.getReader()
     let encoder: AudioEncoder | null = null
     let channels = 1
     try {
       while (!this.stopped) {
+        clone.enabled = track.enabled
         const { value: data, done } = await reader.read()
         if (done || !data) break
         if (!encoder) {
