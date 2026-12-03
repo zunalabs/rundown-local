@@ -19,7 +19,7 @@ export type Track = {
   recordedBytes: number
   receivedBytes: number
   ended: boolean
-  receiving: boolean
+  receiving: Promise<unknown> | null
   finalized: { bytes: number; complete: boolean } | null
 }
 
@@ -145,10 +145,9 @@ export class HostController {
       case 'track-end': {
         const t = this.tracks.get(msg.track)
         if (t && t.participant === id && Number.isInteger(msg.blocks)) {
-          t.ended = true
-          t.meta.blocks = msg.blocks
           t.meta.endedAtHost = msg.endedAtHost
-          void this.api.p2p.finishTake(t.meta.track, msg.blocks)
+          t.lost = !!msg.lost
+          this.finishTake(t, msg.blocks)
           this.scheduleManifest(t.meta.session)
         }
         break
@@ -166,25 +165,28 @@ export class HostController {
     let t = this.tracks.get(meta.track)
     if (t && t.participant !== participant) return null
     if (!t) {
-      t = { meta, participant, file: fileFor(meta.track, meta.mimeType || ''), recordedBytes: 0, receivedBytes: 0, ended: false, receiving: false, finalized: null }
+      t = { meta, participant, file: fileFor(meta.track, meta.mimeType || ''), recordedBytes: 0, receivedBytes: 0, ended: false, receiving: null, finalized: null }
       this.tracks.set(meta.track, t)
     } else {
       t.meta = { ...t.meta, ...meta, coreKey: t.meta.coreKey ?? meta.coreKey }
     }
     if (meta.coreKey && !t.receiving) {
-      t.receiving = true
       const track = t
-      this.api.p2p.receiveTake(meta.session, meta.track, meta.coreKey, t.file).catch((err) => {
-        track.receiving = false
+      t.receiving = this.api.p2p.receiveTake(meta.session, meta.track, meta.coreKey, t.file).catch((err) => {
+        track.receiving = null
         console.error('receive take', err)
       })
     }
-    if (Number.isInteger(meta.blocks) && meta.endedAtHost) {
-      t.ended = true
-      void this.api.p2p.finishTake(meta.track, meta.blocks!)
-    }
+    if (Number.isInteger(meta.blocks) && meta.endedAtHost) this.finishTake(t, meta.blocks!)
     this.scheduleManifest(meta.session)
     return t
+  }
+
+  // The final length only counts once the receiver for the take exists.
+  private finishTake(t: Track, blocks: number) {
+    t.ended = true
+    t.meta.blocks = blocks
+    void (t.receiving ?? Promise.resolve()).then(() => this.api.p2p.finishTake(t.meta.track, blocks))
   }
 
   private onTake(e: TakeProgress) {
@@ -230,7 +232,7 @@ export class HostController {
       recordedBytes: 0,
       receivedBytes: 0,
       ended: false,
-      receiving: false,
+      receiving: null,
       finalized: null
     }
     this.tracks.set(track, t)
