@@ -72,7 +72,7 @@ export class GuestController {
       if (t.saved) continue
       const core = await this.api.p2p.openTake(t.track).catch(() => null)
       if (!core) continue
-      if (!Number.isInteger(t.blocks)) {
+      if (t.endedAtHost === undefined) {
         t.blocks = core.length
         t.endedAtHost = (t.lastAt ?? t.startedAtHost) + t.offsetMs
       }
