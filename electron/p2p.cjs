@@ -112,34 +112,42 @@ class P2P {
     this.store.replicate(conn)
     const mux = Protomux.from(conn)
     const peer = { id, conn, channel: null, json: null, media: null, open: false }
+    const protocol = 'rundown-local/v1'
+    const topic = this.topic
     // The channel id is the room topic, so only peers that know the current
-    // room code can open it; the host key alone is not enough.
-    const channel = mux.createChannel({
-      protocol: 'rundown-local/v1',
-      id: this.topic,
-      onopen: () => {
-        clearTimeout(admit)
-        peer.open = true
-        this.emit('peer', { id, open: true })
-      },
-      onclose: () => {
-        if (this.peers.get(id) === peer) this.peers.delete(id)
-        if (peer.open) this.emit('peer', { id, open: false })
-        conn.destroy()
-      }
-    })
-    if (!channel) return
-    peer.channel = channel
-    peer.json = channel.addMessage({ encoding: c.json, onmessage: (msg) => msg && typeof msg === 'object' && this.emit('control', id, msg) })
-    peer.media = channel.addMessage({ encoding: c.buffer, onmessage: (buf) => this.emit('media', id, buf) })
-    this.peers.get(id)?.conn.destroy()
-    this.peers.set(id, peer)
+    // room code can open it. The host never opens first: it only answers a
+    // guest that already sent the right topic, so it reveals nothing.
+    const setup = () => {
+      if (peer.channel || this.topic !== topic) return
+      const channel = mux.createChannel({
+        protocol,
+        id: topic,
+        onopen: () => {
+          clearTimeout(admit)
+          peer.open = true
+          this.emit('peer', { id, open: true })
+        },
+        onclose: () => {
+          if (this.peers.get(id) === peer) this.peers.delete(id)
+          if (peer.open) this.emit('peer', { id, open: false })
+          conn.destroy()
+        }
+      })
+      if (!channel) return
+      peer.channel = channel
+      peer.json = channel.addMessage({ encoding: c.json, onmessage: (msg) => msg && typeof msg === 'object' && this.emit('control', id, msg) })
+      peer.media = channel.addMessage({ encoding: c.buffer, onmessage: (buf) => this.emit('media', id, buf) })
+      this.peers.get(id)?.conn.destroy()
+      this.peers.set(id, peer)
+      channel.open()
+    }
     const admit = setTimeout(() => conn.destroy(), 15_000)
     conn.on('close', () => {
       clearTimeout(admit)
-      channel.close()
+      peer.channel?.close()
     })
-    channel.open()
+    if (this.role === 'host') mux.pair({ protocol, id: topic }, setup)
+    else setup()
   }
 
   send(id, msg) {
@@ -219,6 +227,7 @@ class P2P {
     const out = fs.createWriteStream(part)
     let failed = null
     out.on('error', (err) => (failed = err))
+    const closed = new Promise((resolve) => out.once('close', resolve))
     const write = (buf) => new Promise((resolve, reject) => out.write(buf, (err) => (err ? reject(err) : resolve())))
     const progress = (force) => {
       const t = Date.now()
@@ -243,7 +252,10 @@ class P2P {
       take.bytes += block.byteLength
       progress(false)
     }
-    await new Promise((resolve, reject) => out.end((err) => (err || failed ? reject(err || failed) : resolve())))
+    // 'close' comes after any write or close error, so a failed file is never reported saved.
+    out.end()
+    await closed
+    if (failed) throw failed
     if (take.closed) return
     await fsp.rename(part, take.target)
     this.emit('take', { track, blocks: take.written, bytes: take.bytes, done: true })
