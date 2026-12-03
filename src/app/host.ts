@@ -20,6 +20,8 @@ export type Track = {
   receivedBytes: number
   ended: boolean
   receiving: Promise<unknown> | null
+  // The guest failed to store part of this take, so the file has a gap.
+  lost?: boolean
   finalized: { bytes: number; complete: boolean } | null
 }
 
@@ -197,7 +199,7 @@ export class HostController {
     t.recordedBytes = Math.max(t.recordedBytes, t.receivedBytes)
     const sentAt = this.lastReceived.get(e.track) ?? 0
     if (e.done) {
-      t.finalized = { bytes: t.receivedBytes, complete: true }
+      t.finalized = { bytes: t.receivedBytes, complete: !t.lost }
       this.send(t.participant, { type: 'saved', track: e.track, bytes: t.receivedBytes })
       this.scheduleManifest(t.meta.session)
     } else if (Date.now() - sentAt > 500) {

@@ -247,7 +247,7 @@ export class GuestController {
     t.blocks = t.blocks ?? 0
     t.endedAtHost = endedLocal + this.offsetMs
     this.saveTracks()
-    this.send({ type: 'track-end', session: t.session, track: t.track, blocks: t.blocks, endedAtHost: t.endedAtHost })
+    this.send({ type: 'track-end', session: t.session, track: t.track, blocks: t.blocks, endedAtHost: t.endedAtHost, lost: recorder.lost })
     this.onChange()
   }
 

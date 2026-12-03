@@ -25,7 +25,7 @@ export type GuestMessage =
   | { type: 'keyframe' }
   | { type: 'track'; meta: TrackMeta }
   | { type: 'status'; session: string; track: string; recordedBytes: number }
-  | { type: 'track-end'; session: string; track: string; blocks: number; endedAtHost: number }
+  | { type: 'track-end'; session: string; track: string; blocks: number; endedAtHost: number; lost?: number }
 
 export type HostMessage =
   | { type: 'hello'; name: string }
