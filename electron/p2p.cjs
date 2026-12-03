@@ -112,9 +112,13 @@ class P2P {
     this.store.replicate(conn)
     const mux = Protomux.from(conn)
     const peer = { id, conn, channel: null, json: null, media: null, open: false }
+    // The channel id is the room topic, so only peers that know the current
+    // room code can open it; the host key alone is not enough.
     const channel = mux.createChannel({
       protocol: 'rundown-local/v1',
+      id: this.topic,
       onopen: () => {
+        clearTimeout(admit)
         peer.open = true
         this.emit('peer', { id, open: true })
       },
@@ -130,7 +134,11 @@ class P2P {
     peer.media = channel.addMessage({ encoding: c.buffer, onmessage: (buf) => this.emit('media', id, buf) })
     this.peers.get(id)?.conn.destroy()
     this.peers.set(id, peer)
-    conn.on('close', () => channel.close())
+    const admit = setTimeout(() => conn.destroy(), 15_000)
+    conn.on('close', () => {
+      clearTimeout(admit)
+      channel.close()
+    })
     channel.open()
   }
 
