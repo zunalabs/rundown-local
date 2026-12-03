@@ -217,6 +217,8 @@ class P2P {
   async _pump(track, take) {
     const part = `${take.target}.part`
     const out = fs.createWriteStream(part)
+    let failed = null
+    out.on('error', (err) => (failed = err))
     const write = (buf) => new Promise((resolve, reject) => out.write(buf, (err) => (err ? reject(err) : resolve())))
     const progress = (force) => {
       const t = Date.now()
@@ -241,7 +243,7 @@ class P2P {
       take.bytes += block.byteLength
       progress(false)
     }
-    await new Promise((resolve, reject) => out.end((err) => (err ? reject(err) : resolve())))
+    await new Promise((resolve, reject) => out.end((err) => (err || failed ? reject(err || failed) : resolve())))
     if (take.closed) return
     await fsp.rename(part, take.target)
     this.emit('take', { track, blocks: take.written, bytes: take.bytes, done: true })
