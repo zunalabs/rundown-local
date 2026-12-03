@@ -247,6 +247,9 @@ class P2P {
     if (take.closed) return
     await fsp.rename(part, take.target)
     this.emit('take', { track, blocks: take.written, bytes: take.bytes, done: true })
+    // The file is the copy that matters; free the replicated blocks.
+    if (take.core.length) await take.core.clear(0, take.core.length).catch(() => {})
+    await take.core.close().catch(() => {})
   }
 
   // Test hook: cut every connection and stop looking for `ms`.
