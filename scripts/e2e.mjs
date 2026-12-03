@@ -1,22 +1,22 @@
-// End-to-end check with two clients and fake media: the Electron host and a
-// Chrome guest join a room, record, the guest's connection is cut mid-take,
+// End-to-end check with two copies of the desktop app and fake media: one
+// starts a room, the other joins with its room code over a local Hyperswarm
+// testnet (no servers), both record, the guest's connection is cut mid-take,
 // and the episode is created. Run `npm run build` first.
 //
-//   node scripts/e2e.mjs            (CHROME=/path/to/chrome to pick a browser)
-import { execFileSync, spawn } from 'node:child_process'
+//   node scripts/e2e.mjs
+import { execFileSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, readdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createRequire } from 'node:module'
-import { _electron, chromium } from 'playwright-core'
+import { _electron } from 'playwright-core'
 
 const require = createRequire(import.meta.url)
 const ffmpeg = require('ffmpeg-static')
-const PORT = Number(process.env.E2E_PORT || 8799)
-const SIGNAL = `http://localhost:${PORT}`
+const createTestnet = require('hyperdht/testnet')
 const TAKE_MS = Number(process.env.E2E_TAKE_MS || 16000)
 const work = mkdtempSync(join(tmpdir(), 'rundown-local-e2e-'))
-const recordings = join(work, 'recordings')
+const recordings = join(work, 'host-recordings')
 const log = (...a) => console.log(`[e2e ${new Date().toISOString().slice(11, 19)}]`, ...a)
 
 function fakeMedia(name, video, freq) {
@@ -46,38 +46,49 @@ function decodeErrors(file) {
 const assert = (cond, msg) => { if (!cond) throw new Error(`Assertion failed: ${msg}`) }
 const videosPlaying = (page, n) => page.waitForFunction((n) => [...document.querySelectorAll('video')].filter((v) => v.videoWidth > 0 && !v.paused).length >= n, n, { timeout: 30000 })
 
-let server, app, browser
+let testnet, hostApp, guestApp
+const launch = async (who, args, bootstrap) => {
+  const app = await _electron.launch({
+    args: ['.', ...args],
+    env: {
+      ...process.env,
+      RUNDOWN_LOCAL_PROFILE: join(work, `${who}-profile`),
+      RUNDOWN_LOCAL_RECORDINGS: join(work, `${who}-recordings`),
+      RUNDOWN_LOCAL_BOOTSTRAP: bootstrap,
+      RUNDOWN_LOCAL_FAKE_MEDIA: '1',
+      RUNDOWN_LOCAL_DEBUG: '1'
+    }
+  })
+  const page = await app.firstWindow()
+  page.on('console', (m) => m.type() === 'error' && log(`${who} console:`, m.text().slice(0, 300)))
+  return { app, page }
+}
+
 try {
   const hostArgs = fakeMedia('host', 'testsrc2', 440)
   const guestArgs = fakeMedia('guest', 'smptehdbars', 660)
-
-  server = spawn(process.execPath, ['server/signal.mjs'], { env: { ...process.env, PORT: String(PORT), HOST: '127.0.0.1' }, stdio: 'inherit' })
-  for (let i = 0; i < 50; i++) {
-    if (await fetch(`${SIGNAL}/healthz`).then((r) => r.ok, () => false)) break
-    await new Promise((r) => setTimeout(r, 100))
-  }
+  testnet = await createTestnet(3)
+  const bootstrap = testnet.bootstrap.map((b) => `${b.host}:${b.port}`).join(',')
 
   log('launch host')
-  app = await _electron.launch({
-    args: ['.', ...hostArgs],
-    env: { ...process.env, RUNDOWN_LOCAL_SIGNAL_URL: SIGNAL, RUNDOWN_LOCAL_RECORDINGS: recordings, RUNDOWN_LOCAL_FAKE_MEDIA: '1' }
-  })
-  const host = await app.firstWindow()
-  host.on('console', (m) => m.type() === 'error' && log('host console:', m.text()))
+  const h = await launch('host', hostArgs, bootstrap)
+  hostApp = h.app
+  const host = h.page
   await host.getByLabel('Your name').fill('Ido')
   await videosPlaying(host, 1)
   await host.screenshot({ path: join(work, 'host-lobby.png') })
   await host.getByRole('button', { name: 'Open studio' }).click()
-  const invite = (await host.locator('.invite-url').textContent()).trim()
-  log('invite', invite)
+  await host.locator('.invite-code').filter({ hasText: /^[a-z0-9]{40,}$/ }).waitFor()
+  const code = (await host.locator('.invite-code').textContent()).trim()
+  log('room code', code)
 
   log('launch guest')
-  browser = await chromium.launch({ executablePath: process.env.CHROME || undefined, channel: process.env.CHROME ? undefined : 'chrome', headless: !process.env.HEADED, args: guestArgs })
-  const guest = await (await browser.newContext({ viewport: { width: 1280, height: 800 } })).newPage()
-  guest.on('console', (m) => m.type() === 'error' && log('guest console:', m.text().slice(0, 300)))
-  guest.on('response', (r) => r.status() >= 400 && log('guest http', r.status(), r.url()))
-  await guest.goto(`${invite}?debug=1`)
+  const g = await launch('guest', guestArgs, bootstrap)
+  guestApp = g.app
+  const guest = g.page
+  await guest.getByRole('radio', { name: 'Join a room' }).click()
   await guest.getByLabel('Your name').fill('Ada')
+  await guest.getByLabel('Room code').fill(code)
   await videosPlaying(guest, 1)
   await guest.waitForTimeout(500)
   await guest.screenshot({ path: join(work, 'guest-green-room.png') })
@@ -85,7 +96,7 @@ try {
 
   await videosPlaying(host, 2)
   await videosPlaying(guest, 2)
-  log('live video both ways')
+  log('live video both ways over Hyperswarm')
 
   await host.getByRole('button', { name: 'Record', exact: true }).click()
   await guest.locator('.live-tag').waitFor()
@@ -96,9 +107,9 @@ try {
   log('drop guest connection')
   await guest.evaluate(() => window.rundownGuest.simulateDrop(6000))
   await host.waitForTimeout(4500)
-  const waiting = await guest.evaluate(() => window.rundownGuest.pending)
-  log(`guest offline, ${waiting} chunks waiting on the guest`)
-  assert(waiting > 0, 'chunks queue up on the guest while offline')
+  const waiting = await guest.evaluate(() => window.rundownGuest.unsent)
+  log(`guest offline, ${waiting} bytes waiting on the guest`)
+  assert(waiting > 0, 'the take keeps growing on the guest while offline')
   await host.waitForTimeout(TAKE_MS * 2 / 3 - 4500)
   await videosPlaying(host, 2)
   await host.getByRole('button', { name: /^Stop/ }).click()
@@ -116,12 +127,12 @@ try {
   const manifest = JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8'))
   assert(manifest.tracks.length === 2, 'two tracks')
   for (const t of manifest.tracks) {
-    assert(t.complete && t.receivedChunks === t.chunks, `${t.name} complete (${t.receivedChunks}/${t.chunks})`)
+    assert(t.complete && t.blocks > 0, `${t.name} complete (${t.blocks} blocks)`)
     const p = probe(join(dir, t.file))
     assert(p.video && p.audio, `${t.name} has audio and video`)
     const errors = decodeErrors(join(dir, t.file))
     assert(!errors, `${t.name} decodes cleanly: ${errors}`)
-    log(`${t.name}: ${t.chunks} chunks, ${(t.bytes / 1e6).toFixed(1)} MB, starts +${(t.startedAtHost - manifest.tracks[0].startedAtHost).toFixed(0)} ms, offset ${t.offsetMs.toFixed(1)} ms, rtt ${t.rttMs.toFixed(1)} ms`)
+    log(`${t.name}: ${t.blocks} blocks, ${(t.bytes / 1e6).toFixed(1)} MB, starts +${(t.startedAtHost - manifest.tracks[0].startedAtHost).toFixed(0)} ms, offset ${t.offsetMs.toFixed(1)} ms, rtt ${t.rttMs.toFixed(1)} ms`)
   }
   assert(!existsSync(join(dir, '.parts')) || !readdirSync(join(dir, '.parts')).length, 'parts cleaned up')
   const episode = probe(join(dir, 'episode-side-by-side.mp4'))
@@ -136,7 +147,7 @@ try {
   console.error(err)
   process.exitCode = 1
 } finally {
-  await browser?.close().catch(() => {})
-  await app?.close().catch(() => {})
-  server?.kill()
+  await guestApp?.close().catch(() => {})
+  await hostApp?.close().catch(() => {})
+  await testnet?.destroy().catch(() => {})
 }

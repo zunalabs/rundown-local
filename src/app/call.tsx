@@ -1,105 +1,41 @@
-import { useEffect, useReducer, useState } from 'react'
-import { createRoot } from 'react-dom/client'
-import '../shared/styles.css'
+import { useEffect, useState } from 'react'
 import { formatBytes, formatTime, setTrackEnabled } from '../shared/media'
-import { loadIceServers } from '../shared/signal'
-import { Brand, DeviceSetup, Meter, Tile, useDevicePicker, useNow } from '../shared/ui'
-import { Camera, CameraOff, Leave, Mic, MicOff, ShieldCheck } from '../shared/icons'
-import { GuestController } from './controller'
+import { Brand, Meter, Tile, useNow } from '../shared/ui'
+import { Camera, CameraOff, Leave, Mic, MicOff } from '../shared/icons'
+import type { GuestController } from './guest'
 
-const room = /\/join\/([a-z0-9-]{8,64})\/?$/.exec(location.pathname)?.[1] ?? new URLSearchParams(location.search).get('room') ?? ''
-const signalUrl = location.origin
-const debug = new URLSearchParams(location.search).has('debug')
-
-function App() {
-  const picker = useDevicePicker()
-  const [name, setName] = useState(() => localStorage.getItem('rl-name') || '')
-  const [ctl, setCtl] = useState<GuestController | null>(null)
-  const [left, setLeft] = useState(false)
-  const [, render] = useReducer((n: number) => n + 1, 0)
-
-  if (!room) return <Message title="This link is missing a room" body="Ask the host for a fresh invite link." />
-  if (left) return <Message title="You left the studio" body="Thanks for recording. You can close this tab." />
-  if (ctl) return <Call ctl={ctl} onLeft={() => setLeft(true)} />
-
-  const join = async () => {
-    if (!picker.stream || !name.trim()) return
-    localStorage.setItem('rl-name', name.trim())
-    const ice = await loadIceServers(signalUrl)
-    const c = new GuestController(signalUrl, room, name.trim(), picker.stream, ice, render)
-    if (debug) Object.assign(window, { rundownGuest: c })
-    setCtl(c)
-  }
-
-  return (
-    <div className="welcome">
-      <form className="welcome-main" onSubmit={(e) => { e.preventDefault(); void join() }}>
-        <Brand large />
-        <h1>Get ready to record</h1>
-        <p className="welcome-sub"><ShieldCheck size={15} />You record on this device at full quality. Nothing to install, no account.</p>
-        <DeviceSetup picker={picker} />
-        <div className="welcome-form" style={{ gridTemplateColumns: '1fr' }}>
-          <label className="field">
-            <span>Your name</span>
-            <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Shown to the host" maxLength={60} autoFocus />
-          </label>
-        </div>
-        <div className="welcome-actions">
-          <button type="submit" className="btn btn-primary btn-lg" disabled={!picker.stream || !name.trim()}>Join studio</button>
-        </div>
-        <p className="welcome-foot">Use headphones to keep echo out of your recording.</p>
-      </form>
-    </div>
-  )
-}
-
-function Message({ title, body }: { title: string; body: string }) {
-  return (
-    <div className="welcome">
-      <main className="welcome-main">
-        <Brand large />
-        <h1>{title}</h1>
-        <p className="welcome-sub">{body}</p>
-      </main>
-    </div>
-  )
-}
-
-function Call({ ctl, onLeft }: { ctl: GuestController; onLeft: () => void }) {
+export function Call({ ctl, onLeft, debug }: { ctl: GuestController; onLeft: () => void; debug: boolean }) {
   const [micOn, setMicOn] = useState(true)
   const [camOn, setCamOn] = useState(true)
   const nowMs = useNow(!!ctl.recording)
   const elapsed = ctl.recording ? nowMs - ctl.recording.since : 0
   const tracks = Object.values(ctl.tracks)
-  const recorded = tracks.reduce((n, t) => n + t.recorded, 0)
   const recordedBytes = tracks.reduce((n, t) => n + t.recordedBytes, 0)
-  const pending = ctl.pending
-  const connected = ctl.peerState === 'connected'
+  const recorded = recordedBytes
+  const pending = tracks.some((t) => !t.saved && t.recordedBytes > 0) ? ctl.unsent || 1 : 0
+  const connected = ctl.connected
   const host = ctl.hostName || 'the host'
-  const sent = !recorded ? 'Nothing yet' : !pending ? 'All sent' : `${Math.floor(((recorded - pending) / recorded) * 100)}%`
+  const sent = !recorded ? 'Nothing yet' : !pending ? 'All sent' : `${Math.min(99, Math.floor(((recorded - ctl.unsent) / recorded) * 100))}%`
   const video = ctl.stream.getVideoTracks()[0]?.getSettings()
 
   useEffect(() => {
-    const warn = (e: BeforeUnloadEvent) => { if (ctl.recording || ctl.pending) e.preventDefault() }
+    const warn = (e: BeforeUnloadEvent) => { if (ctl.recording) e.preventDefault() }
     addEventListener('beforeunload', warn)
     return () => removeEventListener('beforeunload', warn)
   }, [ctl])
 
   const leave = async () => {
-    const lost = ctl.store.volatile
-    const question = lost
-      ? `Part of your recording could not be saved on this device and will be lost if you leave before it reaches ${host}. Leave anyway?`
-      : ctl.pending
-        ? `Part of your recording has not reached ${host} yet. Leave anyway? It stays on this device and sends next time you open the link.`
-        : `${host} is still recording. Leave?`
-    if ((ctl.recording || ctl.pending) && !confirm(question)) return
+    const question = pending
+      ? `Part of your recording has not reached ${host} yet. Leave anyway? It stays on this device and sends next time you join with this room code.`
+      : `${host} is still recording. Leave?`
+    if ((ctl.recording || pending) && !confirm(question)) return
     await ctl.leave()
     onLeft()
   }
 
   const conn = ctl.fatal ? { text: ctl.fatal, tone: 'is-warn' }
     : connected ? { text: `Connected to ${host}`, tone: 'is-ok' }
-    : { text: ctl.hostOnline ? `Connecting to ${host}…` : ctl.signalStatus === 'open' ? 'Waiting for the host' : 'Reconnecting…', tone: 'is-warn' }
+    : { text: ctl.status === 'joining' ? 'Joining…' : ctl.hostName ? `Reconnecting to ${host}…` : 'Looking for the host…', tone: 'is-warn' }
 
   return (
     <div className="studio">
@@ -149,9 +85,7 @@ function Call({ ctl, onLeft }: { ctl: GuestController; onLeft: () => void }) {
                 <div><dt>Sent to {host}</dt><dd className={recorded && !pending ? 'is-ok' : ''}>{sent}</dd></div>
               </dl>
               <p className="dock-note">
-                {ctl.persistent
-                  ? `Your recording stays on this device until ${host} has it, so a dropped connection loses nothing.`
-                  : `This browser can't save to disk. Keep this tab open until everything is sent.`}
+                {`Your recording stays on this device until ${host} has it, so a dropped connection loses nothing.`}
               </p>
             </section>
           </div>
@@ -170,4 +104,3 @@ function Call({ ctl, onLeft }: { ctl: GuestController; onLeft: () => void }) {
   )
 }
 
-createRoot(document.getElementById('root')!).render(<App />)

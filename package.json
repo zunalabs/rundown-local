@@ -9,22 +9,27 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "signal": "node server/signal.mjs",
-    "host": "electron .",
-    "host:dev": "RUNDOWN_LOCAL_DEV_URL=http://localhost:5173 electron .",
-    "start": "npm run build && node server/signal.mjs",
     "test": "vitest run",
     "e2e": "node scripts/e2e.mjs",
     "typecheck": "tsc --noEmit",
-    "episode": "node scripts/episode.mjs"
+    "episode": "node scripts/episode.mjs",
+    "start": "npm run build && electron .",
+    "app": "electron .",
+    "app:dev": "RUNDOWN_LOCAL_DEV_URL=http://localhost:5173 electron ."
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.0",
     "@fontsource/sora": "^5.3.0",
+    "b4a": "^1.9.0",
+    "compact-encoding": "^3.7.1",
+    "corestore": "^7.16.1",
     "ffmpeg-static": "^5.3.0",
+    "hypercore-crypto": "^3.7.0",
+    "hyperswarm": "^4.17.2",
+    "protomux": "^3.13.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "ws": "^8.23.1"
+    "z32": "^1.1.0"
   },
   "devDependencies": {
     "@types/node": "^24.19.4",
@@ -32,6 +37,7 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^5.2.0",
     "electron": "^44.11.6",
+    "hyperdht": "^6.37.0",
     "playwright-core": "^1.65.1",
     "typescript": "^5.9.3",
     "vite": "^7.3.8",

@@ -6,13 +6,8 @@ export default defineConfig({
   plugins: [react()],
   base: './',
   build: {
-    // Keep fonts and images as files so the guest page CSP can stay 'self' only.
+    // Keep fonts and images as files so the page CSP can stay 'self' only.
     assetsInlineLimit: 0,
-    rollupOptions: {
-      input: {
-        host: resolve(__dirname, 'host.html'),
-        guest: resolve(__dirname, 'guest.html')
-      }
-    }
+    rollupOptions: { input: resolve(__dirname, 'index.html') }
   }
 })
