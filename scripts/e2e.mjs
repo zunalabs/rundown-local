@@ -4,6 +4,7 @@
 // and the episode is created. Run `npm run build` first.
 //
 //   node scripts/e2e.mjs
+//   RUNDOWN_LOCAL_APP=release/linux-unpacked/rundown-local node scripts/e2e.mjs   (packaged build)
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, readdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -49,7 +50,8 @@ const videosPlaying = (page, n) => page.waitForFunction((n) => [...document.quer
 let testnet, hostApp, guestApp
 const launch = async (who, args, bootstrap) => {
   const app = await _electron.launch({
-    args: ['.', ...args],
+    executablePath: process.env.RUNDOWN_LOCAL_APP || undefined,
+    args: process.env.RUNDOWN_LOCAL_APP ? args : ['.', ...args],
     env: {
       ...process.env,
       RUNDOWN_LOCAL_PROFILE: join(work, `${who}-profile`),

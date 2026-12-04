@@ -118,7 +118,7 @@ function planEpisode(manifest, dir, options = {}) {
     if (stems) {
       graph.push(`[${voice}]asplit=2[m${pi}][s${pi}]`, `[s${pi}]apad=whole_dur=${dur}[stem${pi}]`)
       mixInputs.push(`[m${pi}]`)
-      stemOutputs.push({ label: `stem${pi}`, file: path.join('stems', `${String(pi + 1).padStart(2, '0')}-${slug(p.name, p.id)}.wav`) })
+      stemOutputs.push({ label: `stem${pi}`, file: path.posix.join('stems', `${String(pi + 1).padStart(2, '0')}-${slug(p.name, p.id)}.wav`) })
     } else {
       mixInputs.push(`[${voice}]`)
     }

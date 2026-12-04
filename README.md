@@ -53,6 +53,16 @@ npm 11 blocks dependency install scripts by default; the ones this project needs
 
 For UI work, `npm run dev` starts Vite on port 5173 and `npm run app:dev` points the app at it.
 
+### Installers
+
+```bash
+npm run dist           # installers for this OS in release/
+```
+
+This builds a `.deb` on Linux, a `.dmg` on macOS and an NSIS installer on Windows. Each OS builds its own, because FFmpeg and the Holepunch native modules are per-platform. The **Build installers** GitHub Action builds all three on every pull request and keeps them as run artifacts. Builds are unsigned for now, so macOS Gatekeeper and Windows SmartScreen warn on first open.
+
+To run the end-to-end test against a packaged build: `RUNDOWN_LOCAL_APP=release/linux-unpacked/rundown-local npm run e2e`.
+
 ### Settings
 
 | Variable | Default | Meaning |
