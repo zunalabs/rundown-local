@@ -4,3 +4,4 @@ recordings/
 *.log
 .env
 .net-room-code
+release/

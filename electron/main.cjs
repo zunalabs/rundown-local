@@ -15,7 +15,7 @@ let p2p
 let win
 const episodes = new Map()
 
-if (process.env.RUNDOWN_LOCAL_PROFILE) app.setPath('userData', process.env.RUNDOWN_LOCAL_PROFILE)
+app.setPath('userData', process.env.RUNDOWN_LOCAL_PROFILE || path.join(app.getPath('appData'), 'rundown-local'))
 
 if (process.env.RUNDOWN_LOCAL_FAKE_MEDIA === '1') {
   app.commandLine.appendSwitch('use-fake-device-for-media-stream')
