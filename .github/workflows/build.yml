@@ -16,7 +16,7 @@ jobs:
       matrix:
         include:
           - os: ubuntu-latest
-            target: --linux AppImage deb
+            target: --linux deb
           - os: macos-latest
             target: --mac dmg --arm64
           - os: windows-latest
@@ -39,7 +39,6 @@ jobs:
         with:
           name: rundown-local-${{ runner.os }}
           path: |
-            release/*.AppImage
             release/*.deb
             release/*.dmg
             release/*.exe
