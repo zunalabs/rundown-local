@@ -15,6 +15,8 @@ export class LocalRecorder {
   private recorder: MediaRecorder
   private seq = 0
   private pending: Promise<void> = Promise.resolve()
+  // Chunks that could not be written after every retry.
+  lost = 0
   readonly mimeType: string
   readonly hasVideo: boolean
   readonly hasAudio: boolean
@@ -41,7 +43,10 @@ export class LocalRecorder {
           try {
             return await onChunk({ seq, bytes: await e.data.arrayBuffer(), at })
           } catch (err) {
-            if (attempt >= 3) return console.error(`chunk ${seq} write failed`, err)
+            if (attempt >= 3) {
+              this.lost++
+              return console.error(`chunk ${seq} write failed`, err)
+            }
             await new Promise((r) => setTimeout(r, 250 * attempt))
           }
         }

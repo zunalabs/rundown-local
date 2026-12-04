@@ -166,6 +166,7 @@ button, input, select { font: inherit; color: inherit; }
 .side-item.is-off { opacity: 0.55; }
 .side-empty { margin: 2px 8px; color: var(--text-3); font-size: 13px; line-height: 1.45; }
 .invite-url { display: block; height: 32px; padding: 0 10px; line-height: 30px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text-2); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; user-select: all; }
+.invite-url.invite-code { height: auto; padding: 7px 10px; line-height: 1.45; white-space: normal; word-break: break-all; font-variant-numeric: tabular-nums; }
 .side-section .btn { width: 100%; }
 
 /* Stage: participant tiles framed like the studio preview. */

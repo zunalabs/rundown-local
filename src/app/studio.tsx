@@ -1,84 +1,12 @@
-import { useEffect, useReducer, useState } from 'react'
-import { createRoot } from 'react-dom/client'
-import '../shared/styles.css'
+import { useEffect, useState } from 'react'
 import { formatBytes, formatTime, setTrackEnabled } from '../shared/media'
-import { loadIceServers, randomId } from '../shared/signal'
-import { Brand, DeviceSetup, Meter, Tile, useDevicePicker, useNow, useToast } from '../shared/ui'
-import { Camera, CameraOff, Film, Folder, Link, Mic, MicOff, ShieldCheck, User } from '../shared/icons'
-import { HostController, type Guest, type Track } from './controller'
+import { Brand, Meter, Tile, useNow, useToast } from '../shared/ui'
+import { Camera, CameraOff, Film, Folder, Link, Mic, MicOff, User } from '../shared/icons'
+import type { HostController, Guest, Track } from './host'
 
 const api = window.rundownLocal
 
-function newRoom() {
-  return { room: `studio-${randomId(5)}`, key: randomId(24) }
-}
-
-function savedRoom() {
-  try {
-    const saved = JSON.parse(localStorage.getItem('rl-host-room') || 'null')
-    if (saved?.room && saved?.key) return saved as { room: string; key: string }
-  } catch {}
-  const fresh = newRoom()
-  localStorage.setItem('rl-host-room', JSON.stringify(fresh))
-  return fresh
-}
-
-function App() {
-  const picker = useDevicePicker()
-  const [config, setConfig] = useState<{ signalUrl: string; recordingsDir: string } | null>(null)
-  const [room, setRoom] = useState(savedRoom)
-  const [name, setName] = useState(() => localStorage.getItem('rl-name') || '')
-  const [ctl, setCtl] = useState<HostController | null>(null)
-  const [, render] = useReducer((n: number) => n + 1, 0)
-
-  useEffect(() => {
-    void api?.config().then(setConfig)
-  }, [])
-
-  if (!api) return <div className="welcome"><p className="welcome-foot">Open this page in the Rundown Local desktop app.</p></div>
-  if (ctl) return <Studio ctl={ctl} recordingsDir={config?.recordingsDir ?? ''} />
-
-  const open = async () => {
-    if (!config || !picker.stream) return
-    localStorage.setItem('rl-name', name.trim())
-    const ice = await loadIceServers(config.signalUrl)
-    setCtl(new HostController(api, config.signalUrl, room.room, room.key, name.trim() || 'Host', picker.stream, ice, render))
-  }
-
-  return (
-    <div className="welcome">
-      <main className="welcome-main">
-        <Brand large />
-        <h1>Open your studio</h1>
-        <p className="welcome-sub"><ShieldCheck size={15} />Everyone records on their own device. Takes come straight to this computer.</p>
-        <DeviceSetup picker={picker} />
-        <div className="welcome-form">
-          <label className="field">
-            <span>Your name</span>
-            <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Shown to your guests" maxLength={60} />
-          </label>
-          <div className="field">
-            <span>Room</span>
-            <div className="room-field">
-              <input value={room.room} readOnly aria-label="Room" />
-              <button className="btn" style={{ height: 34 }} onClick={() => {
-                const fresh = newRoom()
-                localStorage.setItem('rl-host-room', JSON.stringify(fresh))
-                setRoom(fresh)
-              }}>New room</button>
-            </div>
-          </div>
-        </div>
-        <div className="welcome-actions">
-          <button className="btn btn-primary btn-lg" disabled={!config || !picker.stream} onClick={open}>Open studio</button>
-        </div>
-        {config && <p className="welcome-foot">Recordings are saved to {config.recordingsDir}</p>}
-      </main>
-    </div>
-  )
-}
-
-function Studio({ ctl, recordingsDir }: { ctl: HostController; recordingsDir: string }) {
+export function Studio({ ctl, recordingsDir }: { ctl: HostController; recordingsDir: string }) {
   const [micOn, setMicOn] = useState(true)
   const [camOn, setCamOn] = useState(true)
   const [layout, setLayout] = useState<'side-by-side' | 'grid'>('side-by-side')
@@ -102,8 +30,9 @@ function Studio({ ctl, recordingsDir }: { ctl: HostController; recordingsDir: st
   }, [ctl.episode?.status])
 
   const copy = async () => {
-    await api!.copy(ctl.inviteUrl)
-    showToast('Invite link copied')
+    if (!ctl.code) return
+    await api!.copy(ctl.code)
+    showToast('Room code copied')
   }
 
   const toggleRecord = async () => {
@@ -127,9 +56,9 @@ function Studio({ ctl, recordingsDir }: { ctl: HostController; recordingsDir: st
         <span className="topbar-sep" />
         <span className="topbar-title">{ctl.name}'s studio</span>
         <div className="topbar-actions">
-          <button className="btn" onClick={copy}><Link size={15} />Copy invite</button>
+          <button className="btn" onClick={copy}><Link size={15} />Copy room code</button>
           <span className="topbar-sep" />
-          <button className={`btn btn-rec${ctl.recording ? ' is-on' : ' btn-live'}`} disabled={busy || !!ctl.fatal} onClick={toggleRecord} aria-pressed={!!ctl.recording}>
+          <button className={`btn btn-rec${ctl.recording ? ' is-on' : ' btn-live'}`} disabled={busy || ctl.status !== 'online'} onClick={toggleRecord} aria-pressed={!!ctl.recording}>
             {ctl.recording ? `Stop ${formatTime(elapsed)}` : 'Record'}
           </button>
         </div>
@@ -138,9 +67,9 @@ function Studio({ ctl, recordingsDir }: { ctl: HostController; recordingsDir: st
       <div className="studio-body">
         <aside className="sidebar">
           <section className="side-section">
-            <div className="side-head"><span className="label">Invite</span></div>
-            <span className="invite-url" title={ctl.inviteUrl}>{ctl.inviteUrl}</span>
-            <p className="side-empty">Guests open this link in any browser. No account, nothing to install.</p>
+            <div className="side-head"><span className="label">Room code</span></div>
+            <span className="invite-url invite-code" title={ctl.code}>{ctl.code || 'Opening room…'}</span>
+            <p className="side-empty">Guests paste this into Rundown Local to join. Computers connect directly, with no server in between.</p>
           </section>
           <section className="side-section">
             <div className="side-head"><span className="label">People</span><span className="side-meta">{online.length + 1}</span></div>
@@ -226,7 +155,7 @@ function Studio({ ctl, recordingsDir }: { ctl: HostController; recordingsDir: st
                   </div>
                   {episode?.status === 'done' ? <p className="dock-note is-ok">Saved {episode.file}</p>
                     : episode?.status === 'error' ? <p className="dock-note is-bad">{episode.error}</p>
-                    : arriving ? <p className="dock-note">Some takes are still arriving. Creating it now uses what has arrived so far.</p>
+                    : arriving ? <p className="dock-note">Some takes are still arriving. Creating it now leaves them out.</p>
                     : <p className="dock-note">Every take is here. The separate recordings stay in the session folder.</p>}
                 </>
               )}
@@ -237,8 +166,8 @@ function Studio({ ctl, recordingsDir }: { ctl: HostController; recordingsDir: st
 
       <footer className="statusbar">
         {ctl.fatal ? <span className="sb-warn">{ctl.fatal}</span>
-          : ctl.signalStatus === 'open' ? <span>Online</span>
-          : <span className="sb-warn">{ctl.signalStatus === 'closed' ? 'Offline' : 'Connecting…'}</span>}
+          : ctl.status === 'online' ? <span>Room open</span>
+          : <span className="sb-warn">Opening room…</span>}
         {ctl.recording && <span className="sb-rec">Recording {formatTime(elapsed)}</span>}
         <span>{online.length === 1 ? '1 guest' : `${online.length} guests`}</span>
         <span className="sb-right">
@@ -254,14 +183,12 @@ function Studio({ ctl, recordingsDir }: { ctl: HostController; recordingsDir: st
 
 function stateLabel(g: Guest) {
   if (!g.online) return 'Left'
-  if (g.state === 'connected') return 'Connected'
-  if (g.state === 'failed' || g.state === 'disconnected') return 'Reconnecting…'
-  return 'Connecting…'
+  return g.state === 'connected' ? 'Connected' : 'Reconnecting…'
 }
 
 function TakeRow({ name, tracks }: { name: string; tracks: Track[] }) {
-  const recorded = tracks.reduce((n, t) => n + t.recorded, 0)
-  const received = tracks.reduce((n, t) => n + t.received.size, 0)
+  const recorded = tracks.reduce((n, t) => n + t.recordedBytes, 0)
+  const received = tracks.reduce((n, t) => n + (t.finalized?.complete ? t.recordedBytes : t.receivedBytes), 0)
   const bytes = tracks.reduce((n, t) => n + Math.max(t.recordedBytes, t.receivedBytes), 0)
   const live = tracks.some((t) => !t.ended)
   const saved = tracks.length > 0 && tracks.every((t) => t.finalized?.complete)
@@ -277,4 +204,3 @@ function TakeRow({ name, tracks }: { name: string; tracks: Track[] }) {
   )
 }
 
-createRoot(document.getElementById('root')!).render(<App />)
