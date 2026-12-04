@@ -9,7 +9,7 @@
 // take is sent. Run `npm run build` first; on a headless Linux box wrap the
 // command in `xvfb-run -a`.
 import { execFileSync, spawnSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createRequire } from 'node:module'
@@ -62,6 +62,7 @@ try {
     await page.locator('.invite-code').filter({ hasText: /^[a-z0-9]{40,}$/ }).waitFor()
     const room = (await page.locator('.invite-code').textContent()).trim()
     writeFileSync(join(process.cwd(), '.net-room-code'), room, { mode: 0o600 })
+    chmodSync(join(process.cwd(), '.net-room-code'), 0o600)
     log('ROOM CODE', room)
     log(`waiting up to ${WAIT_MS / 60000} min for the guest`)
     await videosPlaying(page, 2, WAIT_MS)
