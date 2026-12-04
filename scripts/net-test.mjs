@@ -8,7 +8,7 @@
 // to arrive, creates the episode and checks it. The guest stays until its
 // take is sent. Run `npm run build` first; on a headless Linux box wrap the
 // command in `xvfb-run -a`.
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -38,13 +38,11 @@ function fakeMedia(video, freq) {
 }
 
 function probe(file) {
-  try {
-    execFileSync(ffmpeg, ['-hide_banner', '-i', file], { stdio: 'pipe' })
-  } catch (e) {
-    const out = String(e.stderr)
-    const m = /Duration: (\d+):(\d+):([\d.]+)/.exec(out)
-    return { duration: m ? +m[1] * 3600 + +m[2] * 60 + +m[3] : NaN, video: /Video:/.test(out), audio: /Audio:/.test(out) }
-  }
+  // MediaRecorder WebM has no duration in its header, so decode it to measure.
+  const out = String(spawnSync(ffmpeg, ['-hide_banner', '-i', file, '-f', 'null', '-'], { encoding: 'utf8' }).stderr)
+  const times = [...out.matchAll(/time=(\d+):(\d+):([\d.]+)/g)]
+  const m = times.at(-1)
+  return { duration: m ? +m[1] * 3600 + +m[2] * 60 + +m[3] : NaN, video: /Video:/.test(out), audio: /Audio:/.test(out) }
 }
 
 let app
