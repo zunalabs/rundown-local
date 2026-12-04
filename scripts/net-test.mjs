@@ -61,7 +61,7 @@ try {
     await page.getByRole('button', { name: 'Open studio' }).click()
     await page.locator('.invite-code').filter({ hasText: /^[a-z0-9]{40,}$/ }).waitFor()
     const room = (await page.locator('.invite-code').textContent()).trim()
-    writeFileSync(join(process.cwd(), '.net-room-code'), room)
+    writeFileSync(join(process.cwd(), '.net-room-code'), room, { mode: 0o600 })
     log('ROOM CODE', room)
     log(`waiting up to ${WAIT_MS / 60000} min for the guest`)
     await videosPlaying(page, 2, WAIT_MS)
