@@ -90,6 +90,8 @@ npm run build && npm run e2e
 
 `npm run e2e` starts a local HyperDHT testnet, launches two copies of the app with fake camera and mic files, has one start a room and the other join by room code, records a take, cuts the guest's connection for 6 seconds in the middle, and checks that both tracks arrive complete, decode cleanly, and join into an episode of the right length. Nothing touches the public DHT.
 
+To test two real computers over the public DHT, run `node scripts/net-test.mjs host` on one. It prints a room code; run `node scripts/net-test.mjs guest <room code>` on the other. The host checks both tracks and the episode and prints `PASS`. Two machines behind the same cloud NAT usually can't hole-punch each other, so put them on different networks.
+
 ## Security notes
 
 - Every connection is end-to-end encrypted by Hyperswarm (Noise). Nobody in between sees media or recordings.
